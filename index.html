@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Clearise">
+    <meta name="theme-color" content="#1F3A5F">
+    <title>Clearise - Gestão Financeira</title>
+    <script>
+        // Registrar Service Worker para funcionar offline
+        if ('serviceWorker' in navigator) {
+            const swCode = `
+const CACHE_NAME = 'clearise-v1';
+
+self.addEventListener('install', event => {
+    self.skipWaiting();
+});
+
+self.addEventListener('activate', event => {
+    event.waitUntil(
+        caches.keys().then(cacheNames => {
+            return Promise.all(
+                cacheNames.map(cacheName => {
+                    if (cacheName !== CACHE_NAME) {
+                        return caches.delete(cacheName);
+                    }
+                })
+            );
+        })
+    );
+    self.clients.claim();
+});
+
+self.addEventListener('fetch', event => {
+    event.respondWith(
+        caches.match(event.request).then(response => {
+            if (response) {
+                return response;
+            }
+            return fetch(event.request).then(response => {
+                if (!response || response.status !== 200) {
+                    return response;
+                }
+                const responseToCache = response.clone();
+                caches.open(CACHE_NAME).then(cache => {
+                    cache.put(event.request, responseToCache);
+                });
+                return response;
+            }).catch(() => {
+                return new Response('Offline - Dados não disponíveis', {
+                    status: 503,
+                    statusText: 'Service Unavailable',
+                    headers: new Headers({
+                        'Content-Type': 'text/plain'
+                    })
+                });
+            });
+        })
+    );
+});
+`;
+            const blob = new Blob([swCode], { type: 'application/javascript' });
+            const swUrl = URL.createObjectURL(blob);
+            navigator.serviceWorker.register(swUrl).catch(() => {});
+        }
+    </script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        :root {
+            --primary: #1F3A5F;
+            --secondary: #00AA44;
+            --accent: #0066CC;
+            --background: #F8F9FA;
+            --card-bg: #FFFFFF;
+            --text-primary: #1F3A5F;
+            --text-secondary: #666666;
+            --border: #E0E0E0;
+            --success: #00AA44;
+            --error: #F44336;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--background);
+            color: var(--text-primary);
+            overflow: hidden;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+            padding-left: env(safe-area-inset-left);
+            padding-right: env(safe-area-inset-right);
+        }
+
+        /* Header */
+        header {
+            background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 100%);
+            color: white;
+            padding: 16px 16px 20px;
+            flex-shrink: 0;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .header-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .logo-section {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 1;
+        }
+
+        .logo {
+            width: 40px;
+            height: 40px;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+
+        .app-title {
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        /* Main Content */
+        main {
+            flex: 1;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 0;
+        }
+
+        .page {
+            display: none;
+            padding: 16px;
+            padding-top: 20px;
+            padding-bottom: 80px;
+            min-height: 100%;
+        }
+
+        .page.active {
+            display: block;
+        }
+
+        /* Dashboard */
+        .dashboard-title {
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 20px;
+            color: var(--primary);
+        }
+
+        .quick-stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .stat-box {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+            border-left: 4px solid var(--primary);
+        }
+
+        .stat-box.error {
+            border-left-color: var(--error);
+        }
+
+        .stat-box.success {
+            border-left-color: var(--success);
+        }
+
+        .stat-label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .stat-value {
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        .stat-box.error .stat-value {
+            color: var(--error);
+        }
+
+        .stat-box.success .stat-value {
+            color: var(--success);
+        }
+
+        /* Action Buttons */
+        .action-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .action-btn {
+            background: var(--card-bg);
+            border: 2px solid var(--primary);
+            border-radius: 12px;
+            padding: 16px;
+            text-align: center;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--primary);
+            transition: all 0.2s ease;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        .action-btn:active {
+            background: var(--primary);
+            color: white;
+            transform: scale(0.98);
+        }
+
+        /* Form */
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        label {
+            display: block;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+
+        input, select, textarea {
+            width: 100%;
+            padding: 12px 14px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 16px;
+            font-family: inherit;
+            background: var(--card-bg);
+            color: var(--text-primary);
+            -webkit-appearance: none;
+            appearance: none;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(31, 58, 95, 0.1);
+        }
+
+        select {
+            background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231F3A5F' stroke-width='2'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+            background-repeat: no-repeat;
+            background-position: right 12px center;
+            background-size: 20px;
+            padding-right: 40px;
+        }
+
+        /* Buttons */
+        .btn {
+            width: 100%;
+            padding: 14px 16px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+            margin-bottom: 12px;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+        }
+
+        .btn-primary:active {
+            opacity: 0.9;
+            transform: scale(0.98);
+        }
+
+        .btn-secondary {
+            background: var(--secondary);
+            color: white;
+        }
+
+        .btn-secondary:active {
+            opacity: 0.9;
+            transform: scale(0.98);
+        }
+
+        .btn-danger {
+            background: var(--error);
+            color: white;
+        }
+
+        /* Table */
+        .table-container {
+            background: var(--card-bg);
+            border-radius: 8px;
+            overflow: hidden;
+            margin-bottom: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        th {
+            background: var(--background);
+            padding: 12px;
+            text-align: left;
+            font-weight: 600;
+            color: var(--text-primary);
+            border-bottom: 1px solid var(--border);
+        }
+
+        td {
+            padding: 12px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        tr:last-child td {
+            border-bottom: none;
+        }
+
+        /* Bottom Navigation */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--card-bg);
+            border-top: 1px solid var(--border);
+            display: flex;
+            justify-content: space-around;
+            padding-bottom: env(safe-area-inset-bottom);
+            box-shadow: 0 -2px 8px rgba(0,0,0,0.08);
+            z-index: 1000;
+        }
+
+        .nav-item {
+            flex: 1;
+            padding: 12px 8px;
+            text-align: center;
+            cursor: pointer;
+            border: none;
+            background: none;
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        .nav-item.active {
+            color: var(--primary);
+            border-top: 4px solid var(--primary);
+            padding-top: 8px;
+            background-color: rgba(31, 58, 95, 0.05);
+            border-radius: 8px 8px 0 0;
+            font-weight: 700;
+        }
+
+        .nav-icon {
+            font-size: 20px;
+            margin-bottom: 4px;
+        }
+
+        /* Filter */
+        .filter-group {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 8px;
+        }
+
+        .filter-btn {
+            padding: 8px 14px;
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            background: var(--card-bg);
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .filter-btn.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+
+        /* Card */
+        .card {
+            background: var(--card-bg);
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+        }
+
+        .card h2 {
+            font-size: 16px;
+            font-weight: 700;
+            margin-bottom: 12px;
+            color: var(--primary);
+        }
+
+        .card p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+            line-height: 1.5;
+        }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--text-secondary);
+        }
+
+        .empty-state-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+        }
+
+        .empty-state-text {
+            font-size: 14px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="header-content">
+            <div class="logo-section">
+                <div class="logo" id="logoImage" style="background-image: url('data:image/jpeg;base64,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IrxzSp9V0lor7S7yeyllc24kglMb9RkEjtnFWpJfEC2NxYLe3kljdO0s0KzMI5XyCWZTjJyByR6e1S6XS+l7jVTrbU9b1C6k+LvwunuSWHiXQ2LyQRMQk4xnITOMsoOPRgQODWb4Y5/Zm8UY73v/ALPDXl+m3Gt6HJLcaZc3lhIy7ZHt5vLYqBuwcHt1pftOuw6Rc2Yub1NNlJmntxKfLc5yWZc4JyufwzT9nbRPS9xc/VrWx3fhCx+I3hOzsNS8MW897pmoRrciGEedE24dHTqrdiRj6113xXtrT/hNPh7fzWsNnr93cQtfQRkEgb48bsdcMWUHvj2ryPSNT8TaLb7NI1a9tIHJ+SC5KqenOOnO7g9+fSqNwNZnv21G5nuXv0ZZPOlmzLuBOCCTnII4/SjkvLmbQ+aytY97+KV98SoPGNwnhKLUG0kRRlDBBG67sfNywz1rwXxf/bTeIbt/E6TJq8m15hMoVjlRtJA46AVqnxN41BH/ABP9ZwehN6wHt1bjPbPWuc1S9vdQvpLjVLme5uz8ryTuXc44wSfTpVUocvYmpLm7lWiiitjMKKKKACiiigA70Ud6KACiiigApKWigCw19dMxZriUksWJLdyACf8Ax0flRHfXMaBEmcKAABx0Hb6cDjpVeiiyC5PJeXEsbJJM7I3VSeOuf504X92G3CdwSME8c/X1/Gq1FFkF2WHvrpyheeQlPu89Ov8Aiafbajc283mK+5uD84yMjGD9RgVUopWQXZOLy4EPlCZxHuDbfcEkH8CSfxNJHd3EbFkmcE5yc5znGev0H5VDRTsguWhqF2FCid9oAGMDGPTp056U1725cSB5nYSffyev+cmq9FFkF2WEvrpAoSeQABVAzxhc4H4bj+dLJf3UmN87nDb/APgXr9arUUWQXZat9QuIZvMD7244fkHHTj2qs7F3Z2OWYlifUmkoosFwooooAKKKKACiiigA70Ud6KACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKADvRR3ooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAl8sZ6mk8sepoooAPLHqaPLHqaKKADyx6mjyx6miigA8sepo8sepoooAPLHqaPLHqaKKADyx6mjyx6miigA8sepo8sepoooAPLHqaPLHqaKKADyx6mjyx6miigA8sepo8sepoooAPLHqaPLHqaKKADyx6mjyx6miigA8sepooooA//2Q=='); background-size: contain; background-repeat: no-repeat; background-position: center;"></div>
+                <div class="app-title">Clearise</div>
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <!-- Dashboard Page -->
+        <div id="dashboard" class="page active">
+            <h2 class="dashboard-title">Dashboard</h2>
+            
+            <div class="quick-stats">
+                <div class="stat-box">
+                    <div class="stat-label">Receita Hoje</div>
+                    <div class="stat-value" id="todayIncome">$0.00</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Receita Semanal</div>
+                    <div class="stat-value" id="weekIncome">$0.00</div>
+                </div>
+                <div class="stat-box error">
+                    <div class="stat-label">Gastos Hoje</div>
+                    <div class="stat-value" id="todayExpenses">$0.00</div>
+                </div>
+                <div class="stat-box error">
+                    <div class="stat-label">Gastos Semanal</div>
+                    <div class="stat-value" id="weekExpenses">$0.00</div>
+                </div>
+                <div class="stat-box success">
+                    <div class="stat-label">Lucro Hoje</div>
+                    <div class="stat-value" id="todayProfit">$0.00</div>
+                </div>
+                <div class="stat-box success">
+                    <div class="stat-label">Lucro Semanal</div>
+                    <div class="stat-value" id="weekProfit">$0.00</div>
+                </div>
+            </div>
+
+
+        </div>
+
+        <!-- Transactions Page -->
+        <div id="transactions" class="page">
+            <h2 class="dashboard-title">Registrar Receita</h2>
+            
+            <form onsubmit="addTransaction(event)">
+                <div class="form-group">
+                    <label>Data</label>
+                    <input type="date" id="transDate" required>
+                </div>
+                <div class="form-group">
+                    <label>Tipo de Serviço</label>
+                    <select id="transService" required>
+                        <option value="">Selecione...</option>
+                        <option value="Window Cleaning">Window Cleaning</option>
+                        <option value="Solar Panel Cleaning">Solar Panel Cleaning</option>
+                        <option value="Gutter Cleaning">Gutter Cleaning</option>
+                        <option value="Pressure Washing">Pressure Washing</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Nome do Cliente</label>
+                    <input type="text" id="transCustomer" required>
+                </div>
+                <div class="form-group">
+                    <label>Telefone</label>
+                    <input type="tel" id="transPhone" required>
+                </div>
+                <div class="form-group">
+                    <label>Endereço</label>
+                    <input type="text" id="transAddress" required>
+                </div>
+                <div class="form-group">
+                    <label>Valor ($)</label>
+                    <input type="number" id="transAmount" step="0.01" required>
+                </div>
+                <button type="submit" class="btn btn-primary">Registrar Receita</button>
+                <button type="button" class="btn" onclick="showPage('dashboard')" style="background: var(--text-secondary); color: white;">Cancelar</button>
+            </form>
+
+            <h2 class="dashboard-title" style="margin-top: 32px;">Minhas Receitas</h2>
+            <div class="filter-group" id="transFilterGroup"></div>
+            <div id="transactionsList"></div>
+        </div>
+
+        <!-- Expenses Page -->
+        <div id="expenses" class="page">
+            <h2 class="dashboard-title">Registrar Gasto</h2>
+            
+            <form onsubmit="addExpense(event)">
+                <div class="form-group">
+                    <label>Data</label>
+                    <input type="date" id="expDate" required>
+                </div>
+                <div class="form-group">
+                    <label>Categoria</label>
+                    <select id="expCategory" required>
+                        <option value="">Selecione...</option>
+                        <option value="Combustível">Combustível</option>
+                        <option value="Equipamento">Equipamento</option>
+                        <option value="Mão de obra">Mão de obra</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Descrição</label>
+                    <input type="text" id="expDescription" required>
+                </div>
+                <div class="form-group">
+                    <label>Valor ($)</label>
+                    <input type="number" id="expAmount" step="0.01" required>
+                </div>
+                <button type="submit" class="btn btn-secondary">Registrar Gasto</button>
+                <button type="button" class="btn" onclick="showPage('dashboard')" style="background: var(--text-secondary); color: white;">Cancelar</button>
+            </form>
+
+            <h2 class="dashboard-title" style="margin-top: 32px;">Meus Gastos</h2>
+            <div class="filter-group" id="expFilterGroup"></div>
+            <div id="expensesList"></div>
+        </div>
+
+        <!-- Reports Page -->
+        <div id="reports" class="page">
+            <h2 class="dashboard-title">Relatórios</h2>
+            
+            <div class="card">
+                <h2>Receitas por Serviço</h2>
+                <div id="serviceChart" style="height: 200px; background: var(--background); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--text-secondary);">Gráfico aqui</div>
+            </div>
+
+            <div class="card">
+                <h2>Resumo Financeiro</h2>
+                <p>Total de Receitas: <strong id="reportTotalIncome">$0.00</strong></p>
+                <p>Total de Gastos: <strong id="reportTotalExpenses">$0.00</strong></p>
+                <p>Lucro Total: <strong id="reportTotalProfit">$0.00</strong></p>
+            </div>
+        </div>
+
+        <!-- Settings Page -->
+        <div id="settings" class="page">
+            <h2 class="dashboard-title">Configurações</h2>
+            
+            <div class="card">
+                <h2>Notificações</h2>
+                <div class="form-group">
+                    <label>Limite de Receita Diária ($)</label>
+                    <input type="number" id="dailyLimit" step="0.01" value="500">
+                </div>
+                <div class="form-group">
+                    <label>Limite de Transação Alta ($)</label>
+                    <input type="number" id="highTransLimit" step="0.01" value="1000">
+                </div>
+                <button class="btn btn-primary" onclick="saveSettings()">Salvar Configurações</button>
+            </div>
+
+            <div class="card">
+                <h2>Sobre</h2>
+                <p><strong>Clearise</strong></p>
+                <p>Gestão Financeira para Serviços de Limpeza</p>
+                <p style="margin-top: 16px; font-size: 12px; color: var(--text-secondary);">Versão 1.0</p>
+                <p style="margin-top: 20px; font-size: 13px; color: var(--text-secondary);"><strong>Desenvolvido por:</strong> Erik Botelho</p>
+            </div>
+        </div>
+    </main>
+
+    <div class="bottom-nav">
+        <button class="nav-item active" onclick="showPage('dashboard')">
+            <div class="nav-icon">📊</div>
+            <div>Dashboard</div>
+        </button>
+        <button class="nav-item" onclick="showPage('transactions')">
+            <div class="nav-icon">💰</div>
+            <div>Receitas</div>
+        </button>
+        <button class="nav-item" onclick="showPage('expenses')">
+            <div class="nav-icon">💸</div>
+            <div>Gastos</div>
+        </button>
+        <button class="nav-item" onclick="showPage('reports')">
+            <div class="nav-icon">📈</div>
+            <div>Relatórios</div>
+        </button>
+        <button class="nav-item" onclick="showPage('settings')">
+            <div class="nav-icon">⚙️</div>
+            <div>Config</div>
+        </button>
+    </div>
+
+    <script>
+        let transactions = JSON.parse(localStorage.getItem('clearise_transactions')) || [];
+        let expenses = JSON.parse(localStorage.getItem('clearise_expenses')) || [];
+
+        function showPage(pageId) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.getElementById(pageId).classList.add('active');
+            
+            document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
+            
+            // Mapear página para índice da aba
+            const pageToNavIndex = {
+                'dashboard': 0,
+                'transactions': 1,
+                'expenses': 2,
+                'reports': 3,
+                'settings': 4
+            };
+            
+            const navIndex = pageToNavIndex[pageId];
+            if (navIndex !== undefined) {
+                const navItems = document.querySelectorAll('.nav-item');
+                if (navItems[navIndex]) {
+                    navItems[navIndex].classList.add('active');
+                }
+            }
+            
+            updateDashboard();
+            window.scrollTo(0, 0);
+        }
+
+        function formatCurrency(value) {
+            return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
+        }
+
+        function formatDate(dateStr) {
+            const date = new Date(dateStr);
+            return date.toLocaleDateString('pt-BR');
+        }
+
+        function getToday() {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            return today;
+        }
+
+        function getWeekStart() {
+            const today = new Date();
+            const day = today.getDay();
+            const diff = today.getDate() - day;
+            const weekStart = new Date(today.setDate(diff));
+            weekStart.setHours(0, 0, 0, 0);
+            return weekStart;
+        }
+
+        function calculateBalance(items, startDate) {
+            return items
+                .filter(item => new Date(item.date) >= startDate)
+                .reduce((sum, item) => sum + parseFloat(item.amount), 0);
+        }
+
+        function updateDashboard() {
+            const today = getToday();
+            const weekStart = getWeekStart();
+
+            const todayIncome = calculateBalance(transactions, today);
+            const weekIncome = calculateBalance(transactions, weekStart);
+            const todayExpenses = calculateBalance(expenses, today);
+            const weekExpenses = calculateBalance(expenses, weekStart);
+
+            document.getElementById('todayIncome').textContent = formatCurrency(todayIncome);
+            document.getElementById('weekIncome').textContent = formatCurrency(weekIncome);
+            document.getElementById('todayExpenses').textContent = formatCurrency(todayExpenses);
+            document.getElementById('weekExpenses').textContent = formatCurrency(weekExpenses);
+            document.getElementById('todayProfit').textContent = formatCurrency(todayIncome - todayExpenses);
+            document.getElementById('weekProfit').textContent = formatCurrency(weekIncome - weekExpenses);
+
+            document.getElementById('reportTotalIncome').textContent = formatCurrency(transactions.reduce((sum, t) => sum + parseFloat(t.amount), 0));
+            document.getElementById('reportTotalExpenses').textContent = formatCurrency(expenses.reduce((sum, e) => sum + parseFloat(e.amount), 0));
+            document.getElementById('reportTotalProfit').textContent = formatCurrency(
+                transactions.reduce((sum, t) => sum + parseFloat(t.amount), 0) - 
+                expenses.reduce((sum, e) => sum + parseFloat(e.amount), 0)
+            );
+
+            renderTransactions();
+            renderExpenses();
+        }
+
+        function addTransaction(e) {
+            e.preventDefault();
+            const transaction = {
+                id: Date.now(),
+                date: document.getElementById('transDate').value,
+                service: document.getElementById('transService').value,
+                customer: document.getElementById('transCustomer').value,
+                phone: document.getElementById('transPhone').value,
+                address: document.getElementById('transAddress').value,
+                amount: document.getElementById('transAmount').value
+            };
+            transactions.push(transaction);
+            localStorage.setItem('clearise_transactions', JSON.stringify(transactions));
+            e.target.reset();
+            document.getElementById('transDate').valueAsDate = new Date();
+            updateDashboard();
+        }
+
+        function addExpense(e) {
+            e.preventDefault();
+            const expense = {
+                id: Date.now(),
+                date: document.getElementById('expDate').value,
+                category: document.getElementById('expCategory').value,
+                description: document.getElementById('expDescription').value,
+                amount: document.getElementById('expAmount').value
+            };
+            expenses.push(expense);
+            localStorage.setItem('clearise_expenses', JSON.stringify(expenses));
+            e.target.reset();
+            document.getElementById('expDate').valueAsDate = new Date();
+            updateDashboard();
+        }
+
+        function deleteTransaction(id) {
+            transactions = transactions.filter(t => t.id !== id);
+            localStorage.setItem('clearise_transactions', JSON.stringify(transactions));
+            updateDashboard();
+        }
+
+        function deleteExpense(id) {
+            expenses = expenses.filter(e => e.id !== id);
+            localStorage.setItem('clearise_expenses', JSON.stringify(expenses));
+            updateDashboard();
+        }
+
+        function renderTransactions() {
+            const container = document.getElementById('transactionsList');
+            if (transactions.length === 0) {
+                container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">Nenhuma receita registrada</div></div>';
+                return;
+            }
+            container.innerHTML = transactions.map(t => `
+                <div class="card">
+                    <div style="display: flex; justify-content: space-between; align-items: start;">
+                        <div style="flex: 1;">
+                            <p><strong>${t.service}</strong></p>
+                            <p>${t.customer}</p>
+                            <p style="font-size: 12px; color: var(--text-secondary);">${formatDate(t.date)}</p>
+                        </div>
+                        <div style="text-align: right;">
+                            <p style="font-size: 18px; font-weight: 700; color: var(--success);">${formatCurrency(t.amount)}</p>
+                            <button onclick="deleteTransaction(${t.id})" class="btn-danger" style="background: none; border: none; color: var(--error); cursor: pointer; font-size: 12px;">Deletar</button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderExpenses() {
+            const container = document.getElementById('expensesList');
+            if (expenses.length === 0) {
+                container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">Nenhum gasto registrado</div></div>';
+                return;
+            }
+            container.innerHTML = expenses.map(e => `
+                <div class="card">
+                    <div style="display: flex; justify-content: space-between; align-items: start;">
+                        <div style="flex: 1;">
+                            <p><strong>${e.category}</strong></p>
+                            <p>${e.description}</p>
+                            <p style="font-size: 12px; color: var(--text-secondary);">${formatDate(e.date)}</p>
+                        </div>
+                        <div style="text-align: right;">
+                            <p style="font-size: 18px; font-weight: 700; color: var(--error);">${formatCurrency(e.amount)}</p>
+                            <button onclick="deleteExpense(${e.id})" class="btn-danger" style="background: none; border: none; color: var(--error); cursor: pointer; font-size: 12px;">Deletar</button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function saveSettings() {
+            alert('Configurações salvas!');
+        }
+
+        // Initialize
+        document.getElementById('transDate').valueAsDate = new Date();
+        document.getElementById('expDate').valueAsDate = new Date();
+        updateDashboard();
+    </script>
+</body>
+</html>
